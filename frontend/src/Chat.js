@@ -1,8 +1,7 @@
-
 import React, { useState, useEffect, useRef } from "react";
 import "./message.css";
 
-function Chat({ user, systemPrompt }) {
+function Chat({ user, userId, systemPrompt, viewerPage }) {
   const [userInput, setUserInput] = useState("");
   const [chatHistory, setChatHistory] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -10,17 +9,17 @@ function Chat({ user, systemPrompt }) {
   const [currentIntent, setCurrentIntent] = useState(null);
 
   useEffect(() => {
-    fetch("http://localhost:8000/history")
+    fetch(`http://localhost:8000/history/${userId}`)
       .then((res) => res.json())
       .then((data) => {
-        const formatted = data.map((msg) => ({
+        const formatted = data.messages.map((msg) => ({
           role: msg.speaker === "user" ? "user" : "bot",
           text: msg.content,
         }));
         setChatHistory(formatted);
       })
       .catch((err) => console.error("📛 이전 대화 불러오기 실패:", err));
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (chatBoxRef.current) {
@@ -32,21 +31,24 @@ function Chat({ user, systemPrompt }) {
     if (currentIntent === "인사" || currentIntent === "작별") {
       const iframe = document.getElementById("modelIframe");
       if (iframe && iframe.contentWindow) {
-        iframe.contentWindow.postMessage("start-animation", "*");
-        console.log("📤 start-animation 메시지 보냄 (인사/작별)");
+        iframe.contentWindow.postMessage(currentIntent, "*");
       }
     }
   }, [currentIntent]);
 
   const handleSend = async () => {
-    if (!userInput.trim()) return;
+    if (!userInput.trim() || loading) return;
     setLoading(true);
 
     try {
-      const res = await fetch("http://127.0.0.1:8000/chat", {
+      const res = await fetch("http://localhost:8000/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_input: userInput, system_prompt: systemPrompt}),
+        body: JSON.stringify({
+          user_input: userInput,
+          system_prompt: systemPrompt,
+          user_id: userId,
+        }),
       });
 
       const data = await res.json();
@@ -59,6 +61,7 @@ function Chat({ user, systemPrompt }) {
           role: "bot",
           text: data.response,
           intent: data.intent || null,
+          sentiment: data.sentiment || null,
         },
       ]);
 
@@ -82,12 +85,24 @@ function Chat({ user, systemPrompt }) {
     if (e.key === "Enter") handleSend();
   };
 
+  const renderSentiment = (sentiment) => {
+    if (!sentiment || sentiment.document_score === undefined) return null;
+    const score = sentiment.document_score;
+    const label =
+      score > 0.25 ? "긍정" : score < -0.25 ? "부정" : "중립";
+    return (
+      <p style={styles.actionText}>
+        💡 감정 점수: {score.toFixed(2)} ({label})
+      </p>
+    );
+  };
+
   return (
     <div style={styles.wrapper}>
       <div style={styles.viewer}>
         <iframe
           id="modelIframe"
-          src="/viewer.html"
+          src={`/${viewerPage}`}
           title="3D 캐릭터 뷰어"
           width="100%"
           height="100%"
@@ -96,7 +111,15 @@ function Chat({ user, systemPrompt }) {
       </div>
 
       <div style={styles.chatArea}>
-        <div style={styles.header}>LivelyAIChatbot - {user}님</div>
+        <div style={styles.header}>
+          <span>LivelyAIChatbot - {user}님</span>
+          <button
+            style={styles.exitButton}
+            onClick={() => window.location.reload()}
+          >
+            종료
+          </button>
+        </div>
 
         <div style={styles.chatBox} ref={chatBoxRef}>
           {chatHistory.length === 0 ? (
@@ -116,7 +139,14 @@ function Chat({ user, systemPrompt }) {
                 {msg.text}
                 {msg.role === "bot" && msg.intent && (
                   <div style={{ marginTop: "8px" }}>
-                    <p style={styles.actionText}>📌 의도 분류: {msg.intent}</p>
+                    <p style={styles.actionText}>
+                      📌 의도 분류: {msg.intent}
+                    </p>
+                  </div>
+                )}
+                {msg.role === "bot" && msg.sentiment && (
+                  <div style={{ marginTop: "4px" }}>
+                    {renderSentiment(msg.sentiment)}
                   </div>
                 )}
               </div>
@@ -133,7 +163,11 @@ function Chat({ user, systemPrompt }) {
             style={styles.input}
             onKeyDown={handleKeyDown}
           />
-          <button onClick={handleSend} disabled={loading} style={styles.button}>
+          <button
+            onClick={handleSend}
+            disabled={loading}
+            style={styles.button}
+          >
             {loading ? "생각 중..." : "➤"}
           </button>
         </div>
@@ -201,6 +235,16 @@ const styles = {
     border: "none",
     backgroundColor: "#FF6666",
     color: "white",
+    cursor: "pointer",
+  },
+  exitButton: {
+    marginLeft: "auto",
+    padding: "6px 12px",
+    fontSize: "14px",
+    backgroundColor: "gray",
+    color: "white",
+    border: "none",
+    borderRadius: "10px",
     cursor: "pointer",
   },
 };

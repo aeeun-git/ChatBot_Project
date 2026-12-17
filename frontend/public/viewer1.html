@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>3D 모델 뷰어</title>
+  <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      background-color: #eeeeee;
+    }
+    model-viewer {
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+</head>
+<body>
+
+<model-viewer
+  id="viewer"
+  src="Livelyglb_fixed.glb"
+  alt="3D 캐릭터"
+  animation-name="base.motion"
+  animation-loop="true"
+  camera-controls
+  camera-orbit="0deg 90deg 2.5m"
+  disable-zoom
+  disable-pan
+  exposure="1"
+  shadow-intensity="1"
+  scale="0.5 0.5 0.5"
+  ar
+  ar-modes="webxr scene-viewer quick-look">
+</model-viewer>
+
+<script>
+  const viewer = document.getElementById("viewer");
+  let isModelReady = false;
+
+  viewer.addEventListener("load", () => {
+    setTimeout(() => {
+      const animations = viewer.availableAnimations;
+      console.log("📃 애니메이션 목록:", animations);
+      isModelReady = animations.includes("hello.motion") && animations.includes("base.motion");
+    }, 300);
+  });
+
+  // ✅ hello.motion 두 번 재생 후 base.motion 복귀
+  async function playHelloTwiceThenBase() {
+    if (!isModelReady) {
+      console.warn("⚠ hello.motion 실행 불가: 모델 준비 안됨");
+      return;
+    }
+
+    await playOnce("hello.motion");
+    await playOnce("hello.motion");
+    viewer.animationName = "ArmatureAction.001";
+    viewer.play();
+  }
+
+  function playOnce(animName) {
+    return new Promise((resolve) => {
+      viewer.animationName = animName;
+      viewer.play();
+      const handler = () => {
+        viewer.removeEventListener("finished", handler);
+        resolve();
+      };
+      viewer.addEventListener("finished", handler);
+    });
+  }
+
+  // ✅ React에서 intent 수신
+  window.addEventListener("message", (event) => {
+    console.log("📨 메시지 수신:", event.data);
+    if (event.data === "인사" || event.data === "작별") {
+      playHelloTwiceThenBase();
+    }
+  });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,43 @@
+/* 선택창 전체를 로그인처럼 가운데 정렬 */
+.persona-select-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  border: 5px solid orange;
+  background-color: white;
+}
+
+/* 내부 선택 박스 */
+.persona-select {
+  text-align: center;
+  border: 3px solid orange;
+  padding: 40px;
+  font-family: sans-serif;
+}
+
+/* 타이틀 텍스트 */
+.persona-select h2 {
+  margin-bottom: 20px;
+  font-size: 22px;
+  color: black;
+}
+
+/* 버튼 스타일 (공통 버튼처럼 맞춤) */
+.persona-select button {
+  display: block;
+  width: 200px;
+  margin: 10px auto;
+  padding: 8px 16px;
+  font-size: 16px;
+  font-weight: bold;
+  border: none;
+  background-color: orange;
+  color: white;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.persona-select button:hover {
+  background-color: darkorange;
+}

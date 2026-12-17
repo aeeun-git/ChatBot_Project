@@ -21,3 +21,16 @@ frontend/build/
 
 # .gitignore
 frontend/public/hello_motion.glb
+
+# 추가: 모델 가중치, 라이브러리, 비밀 키
+.venv/
+node_modules/
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.bin
+*.glb
+checkpoint-*/
+backend/TripoSR/
+backend/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]*.json

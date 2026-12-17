@@ -1,26 +1,29 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from openai import OpenAI
 from dotenv import load_dotenv
+from google.cloud import language_v2
 import os
 
-from text_sql_9 import Text_SQL
-from text_embed_9 import TEXT_Embed
-from security import get_password_by_username, user_exists
+from text_sql import Text_SQL
+from text_embed import TEXT_Embed
 
-# 환경 설정
-load_dotenv()
+# 🔐 환경 설정
+load_dotenv(".env")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 if not OPENAI_API_KEY:
     raise RuntimeError("❌ OpenAI API 키가 없습니다.")
 client = OpenAI(api_key=OPENAI_API_KEY)
 
-# 클래스 인스턴스
+# Google NLP 환경 설정 (서비스 계정 경로 설정)
+
+
+# 📦 클래스 인스턴스
 db = Text_SQL()
 embedder = TEXT_Embed()
 
-# FastAPI 초기화
+# 🚀 FastAPI 초기화
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
@@ -29,76 +32,105 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 요청/응답 모델
+# 📌 요청/응답 모델 정의
 class ChatRequest(BaseModel):
     user_input: str
     system_prompt: str
+    user_id: int
 
 class ChatResponse(BaseModel):
     response: str
     intent: str | None = None
+    sentiment: dict | None = None
 
-# 텍스트 파일 저장
-def save_chat_to_file(user_input: str, ai_response: str):
-    with open("chat_log.txt", "a", encoding="utf-8") as f:
-        f.write(f"👤 사용자: {user_input}\n")
-        f.write(f"🤖 AI: {ai_response}\n")
-        f.write("=" * 40 + "\n")
+# ✨ 감정 분석 함수
+def analyze_sentiment(text: str) -> dict:
+    try:
+        client_nlp = language_v2.LanguageServiceClient()
+        document = {
+            "content": text,
+            "type_": language_v2.Document.Type.PLAIN_TEXT,
+        }
+        response = client_nlp.analyze_sentiment(
+            request={"document": document, "encoding_type": language_v2.EncodingType.UTF8}
+        )
+        return {
+            "document_score": response.document_sentiment.score,
+            "document_magnitude": response.document_sentiment.magnitude,
+            "language": response.language_code,
+            "sentences": [
+                {
+                    "text": s.text.content,
+                    "score": s.sentiment.score,
+                    "magnitude": s.sentiment.magnitude
+                }
+                for s in response.sentences
+            ]
+        }
+    except Exception as e:
+        print(f"⚠️ 감정 분석 실패: {e}")
+        return None
 
-# /chat 엔드포인트
-
-
+# 💬 /chat 엔드포인트
 @app.post("/chat", response_model=ChatResponse)
 def chat_endpoint(request: ChatRequest):
     try:
+        # 요약 및 이전 대화 가져오기
+        summary = db.get_summary_by_user(request.user_id)
+        recent_history = db.get_recent_messages_by_user(request.user_id, limit=10)
+        formatted_history = "\n".join(f"{msg['speaker']}: {msg['content']}" for msg in recent_history)
+
+        # 감정 분석 수행
+        sentiment_result = analyze_sentiment(request.user_input)
+
+        # GPT 메시지 구성
         messages = [
             {"role": "system", "content": request.system_prompt},
-            {"role": "user", "content": request.user_input}
+            {"role": "user",
+             "content": f"이전 대화 요약: {summary}\n최근 대화:\n{formatted_history}\n\n이번 질문: {request.user_input}"}
         ]
 
+        # GPT 응답 생성
         response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
+            model="gpt-4.1-nano",
             messages=messages,
-            temperature=0.7,
+            temperature=1,
         )
         ai_response = response.choices[0].message.content.strip()
         intent = embedder.classify_intent(ai_response)
 
-        # 저장 (파일 + DB)
-        save_chat_to_file(request.user_input, ai_response)
-        db.save_message("user", request.user_input)
-        db.save_message("assistant", ai_response)
+        # DB 저장 및 요약 관리
+        db.save_message_and_manage_summary("user", request.user_input, request.user_id)
+        db.save_message_and_manage_summary("assistant", ai_response, request.user_id)
 
-        return {"response": ai_response, "intent": intent}
+        return {"response": ai_response, "intent": intent, "sentiment": sentiment_result}
+
     except Exception as e:
         print(f"❌ 오류 발생: {e}")
-        return {"response": "서버 오류 발생", "intent": None}
+        return {"response": "서버 오류 발생", "intent": None, "sentiment": None}
 
-# /history 엔드포인트
-@app.get("/history")
-def get_chat_history():
+# 📚 /history 엔드포인트
+@app.get("/history/{user_id}")
+def get_chat_history(user_id: int = Path(...)):
     try:
-        return db.get_all_messages()
+        messages = db.get_recent_messages_by_user(user_id)
+        return {"messages": messages}
     except Exception as e:
         print(f"❌ 히스토리 조회 실패: {e}")
         raise HTTPException(status_code=500, detail="대화 기록 조회 오류")
 
-# 🔐 사용자 인증 관련 임포트
-from security import get_password_by_username, user_exists
-
-# ✅ 사용자 로그인 요청 모델
+# 🔐 로그인 및 회원가입 모델
 class VerifyRequest(BaseModel):
     username: str
     password: str
 
-# ✅ /verify 엔드포인트 추가
 @app.post("/verify")
 def verify_user(data: VerifyRequest):
-    if not user_exists(data.username):
+    user = db.get_user(data.username)
+    if not user:
         return {"success": False, "reason": "not_found"}
-    correct_pwd = get_password_by_username(data.username)
-    if data.password == correct_pwd:
-        return {"success": True}
+    if db.verify_user(data.username, data.password):
+        return {"success": True, "username": user.username, "user_id": user.id}
     return {"success": False, "reason": "wrong_password"}
 
 class RegisterRequest(BaseModel):
